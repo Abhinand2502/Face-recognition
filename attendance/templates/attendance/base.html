@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>{% block title %}Face Attendance{% endblock %}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #fff;
+      --primary: #2563eb;      /* main blue */
+      --accent: #7c3aed;       /* purple accent */
+      --text: #0f1724;
+      --muted: #6b7280;
+      --radius: 12px;
+      --header-height: 76px;
+      --shadow-sm: 0 6px 18px rgba(16,24,40,0.06);
+      --shadow-md: 0 12px 30px rgba(16,24,40,0.08);
+    }
+
+    * { box-sizing: border-box; }
+    html,body { height:100%; margin:0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, Roboto, "Helvetica Neue", Arial;
+      background: linear-gradient(180deg, #f7f9fc, var(--bg));
+      color: var(--text);
+      line-height:1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* HEADER */
+    header {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(6px);
+      background: linear-gradient(180deg, rgba(255,255,255,0.88), rgba(255,255,255,0.72));
+      box-shadow: var(--shadow-sm);
+    }
+    .header-inner {
+      height: var(--header-height);
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display:flex;
+      align-items:center;
+      gap:16px;
+      justify-content:space-between;
+    }
+
+    /* Brand */
+    .brand { display:flex; gap:12px; align-items:center; }
+    .logo {
+      width:48px; height:48px; border-radius:10px;
+      display:grid; place-items:center;
+      background: linear-gradient(135deg,var(--primary),var(--accent));
+      color:#fff; font-weight:800; font-size:16px;
+      box-shadow: var(--shadow-md);
+    }
+    .brand-title h1 { margin:0; font-size:16px; font-weight:700; }
+    .title-accent { font-size:12px; color:var(--muted); font-weight:600; }
+
+    /* Nav */
+    nav { display:flex; gap:8px; margin:auto; }
+    nav a {
+      font-weight:700; font-size:14px;
+      padding:8px 12px;
+      border-radius:10px;
+      color:var(--muted);
+      text-decoration:none;
+      transition: all .15s ease;
+    }
+    nav a:hover {
+      transform: translateY(-2px);
+      background: rgba(37,99,235,0.08);
+      color: var(--text);
+    }
+    nav a.active {
+      color:#fff;
+      background: linear-gradient(90deg,var(--primary),var(--accent));
+      box-shadow:0 10px 30px rgba(37,99,235,0.12);
+    }
+
+    /* Actions */
+    .actions { display:flex; gap:12px; align-items:center; }
+    .btn {
+      display:inline-flex; align-items:center; gap:8px;
+      padding:10px 14px;
+      border-radius:10px;
+      font-weight:700; font-size:14px;
+      cursor:pointer; text-decoration:none;
+      transition: transform .12s ease, box-shadow .12s ease;
+    }
+    .btn-primary {
+      color:#fff;
+      background: linear-gradient(90deg,var(--primary),var(--accent));
+      box-shadow: 0 12px 36px rgba(37,99,235,0.12);
+    }
+    .btn-primary:hover { transform:translateY(-3px); box-shadow:0 18px 44px rgba(37,99,235,0.16); }
+
+    .avatar {
+      width:36px; height:36px;
+      border-radius:50%;
+      background: linear-gradient(135deg,var(--primary),var(--accent));
+      display:grid; place-items:center;
+      color:#fff; font-weight:700;
+      box-shadow:0 6px 18px rgba(37,99,235,0.10);
+    }
+
+    /* Main */
+    main {
+      max-width: 1100px;
+      margin: 30px auto;
+      padding: 20px;
+    }
+    .card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding:20px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom:20px;
+    }
+    .stats {
+      display:grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr));
+      gap:16px;
+    }
+    .stat { background:var(--surface); border-radius:var(--radius); padding:18px; text-align:center; }
+    .stat h2 { margin:0; font-size:28px; color:var(--primary); }
+    .muted { color:var(--muted); }
+
+    table { width:100%; border-collapse:collapse; font-size:15px; }
+    th,td { padding:10px; text-align:left; }
+    th { border-bottom:2px solid #eee; font-weight:600; }
+    tr:nth-child(even) { background:#fafafa; }
+
+    .msg { padding:10px 14px; border-radius:var(--radius); margin-bottom:12px; font-size:14px; }
+    .success { background:#e6f7ee; border:1px solid #a7e3c3; }
+    .error { background:#fde8e8; border:1px solid #f5b5b5; }
+
+    @media(max-width:880px){ nav{display:none;} }
+  </style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <!-- Brand -->
+    <div class="brand">
+      <div class="logo">FA</div>
+      <div class="brand-title">
+        <h1>Face Attendance</h1>
+        <span class="title-accent">Smart face-based roll</span>
+      </div>
+    </div>
+
+    <!-- Nav -->
+    <nav role="navigation">
+      <a href="{% url 'attendance:home' %}" class="{% if request.resolver_match.url_name == 'home' %}active{% endif %}">Home</a>
+      <a href="{% url 'attendance:students' %}" class="{% if request.resolver_match.url_name == 'students' %}active{% endif %}">Students</a>
+      <a href="{% url 'attendance:attendance_list' %}" class="{% if request.resolver_match.url_name == 'attendance_list' %}active{% endif %}">Attendance</a>
+      <a href="{% url 'attendance:enroll' %}" class="{% if request.resolver_match.url_name == 'enroll' %}active{% endif %}">Enroll</a>
+    </nav>
+
+    <!-- Actions -->
+    <div class="actions">
+      <!-- Webcam only strong CTA -->
+      <a href="{% url 'attendance:webcam' %}" class="btn btn-primary" aria-label="Open webcam">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 1 1 2 2z"/>
+          <circle cx="12" cy="13" r="4"/>
+        </svg>
+        Open Webcam
+      </a>
+    </div>
+  </div>
+</header>
+
+<main>
+  {% block top_buttons %}{% endblock %}
+  {% for message in messages %}
+    <div class="msg {% if message.tags %}{{ message.tags }}{% endif %}">{{ message }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

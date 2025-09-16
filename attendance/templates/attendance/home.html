@@ -1,0 +1,86 @@
+{% extends "attendance/base.html" %}
+{% block title %}Dashboard — Face Attendance{% endblock %}
+{% load static %}
+{% block content %}
+<style>
+  /* Set a background image for the dashboard */
+  body {
+    background-image: url("{% static 'images/bg1.jpg' %}"); /* Replace with your image path */
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+
+  /* Optional: make cards slightly transparent to see bg */
+  .card {
+    background: rgba(255, 255, 255, 0.9);
+  }
+
+  /* Optional: adjust table transparency */
+  .table-wrap table {
+    background: rgba(255, 255, 255, 0.85);
+  }
+</style>
+
+<!-- Welcome -->
+<div class="card" aria-live="polite">
+  <h2 style="margin:0 0 6px 0">Welcome back</h2>
+  <p class="muted" style="margin:0">
+    Quick overview of today's attendance. Use Enroll to add students or Webcam to mark attendance.
+  </p>
+</div>
+
+<!-- Quick stats -->
+<div class="stats" style="margin-bottom:6px">
+  <div class="stat">
+    <div class="muted">Today's Present</div>
+    <h2>{{ todays_present|default:"0" }}</h2>
+  </div>
+  <div class="stat">
+    <div class="muted">Total Students</div>
+    <h2>{{ total_students|default:"0" }}</h2>
+  </div>
+  <div class="stat">
+    <div class="muted">Pending Enroll</div>
+    <h2>{{ pending_enroll|default:"0" }}</h2>
+  </div>
+</div>
+
+<!-- Recent Attendance -->
+<div class="card">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+    <h3 style="margin:0">Recent Attendance</h3>
+    <div class="muted" style="font-size:13px">Latest entries</div>
+  </div>
+
+  <div class="table-wrap">
+    <table aria-describedby="recent-attendance">
+      <thead>
+        <tr>
+          <th>Student</th>
+          <th>Roll No</th>
+          <th>Status</th>
+          <th>Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for record in recent_attendance %}
+          <tr>
+            <td style="font-weight:600">{{ record.student.name }}</td>
+            <td>{{ record.student.roll|default:record.student.id }}</td>
+            <td style="color:var(--accent)"><strong>Present</strong></td>
+            <td class="muted">{{ record.timestamp|date:"d M Y, H:i" }}</td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="4" style="text-align:center;color:var(--muted);padding:18px">
+              No attendance records yet.
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

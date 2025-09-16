@@ -1,0 +1,300 @@
+{% extends "attendance/base.html" %}
+{% block title %}Webcam Attendance{% endblock %}
+{% load static %}
+{% block content %}
+
+<style>
+  /* Set a background image for the dashboard */
+  body {
+    background-image: url("{% static 'images/bg1.jpg' %}"); /* Replace with your image path */
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+
+  /* Optional: make cards slightly transparent to see bg */
+  .card {
+    background: rgba(255, 255, 255, 0.9);
+  }
+
+  /* Optional: adjust table transparency */
+  .table-wrap table {
+    background: rgba(255, 255, 255, 0.85);
+  }
+</style>
+<style>
+  /* --- centered, minimal layout --- */
+  .container { max-width:980px; margin:18px auto; padding:12px; }
+  .card { background:var(--card); padding:18px; border-radius:12px; box-shadow:var(--shadow); }
+  h1.page-title { margin:0 0 12px 0; font-size:20px; color:var(--primary); text-align:center; }
+
+  /* video */
+  .video-wrap { position:relative; border-radius:10px; overflow:hidden; }
+  #video { width:100%; height:auto; max-height:66vh; display:block; background:#000; border-radius:8px; }
+
+  /* overlay (unchanged) */
+  .recognition-overlay {
+    position:absolute; left:50%; top:14%; transform:translateX(-50%);
+    background:rgba(2,6,23,0.92); color:#fff; padding:14px 18px; border-radius:10px;
+    text-align:center; z-index:30; min-width:280px; display:none; box-shadow:0 14px 36px rgba(2,6,23,0.35);
+  }
+  .recognition-overlay.show { display:block; animation:pop .18s ease both; }
+  .recognition-overlay .title { font-size:18px; font-weight:800; margin-bottom:6px; }
+  .recognition-overlay .sub { font-size:14px; opacity:0.95; }
+  @keyframes pop { from { transform: translateX(-50%) scale(.98); opacity:0 } to { transform: translateX(-50%) scale(1); opacity:1 } }
+
+  /* info row: single pill result (text-only) */
+  .info-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; flex-wrap:wrap; }
+  .status-text { color:var(--muted); font-size:14px; }
+
+  /*
+    RESULT PILL:
+    - stays controlled by your JS (display none / '').
+    - visually matches the page container width (a bit smaller than full viewport).
+    - centered and with a small bottom gap.
+  */
+  .result-pill {
+    display: none; /* JS toggles show/hide; unchanged */
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    /* make pill match the same logical width as .container (slightly smaller than full screen) */
+    width: min(920px, 92vw);   /* caps at ~container width but responsive */
+    max-width: 980px;
+    background: #f7fafc;
+    border-radius: 12px;
+    padding: 12px 16px;
+    box-shadow: 0 8px 30px rgba(16,24,40,0.06);
+    font-size: 14px;
+    color: var(--text);
+    z-index: 60;
+    text-align: left;
+    box-sizing: border-box;
+  }
+
+  .result-name { font-weight:700; display:block; }
+  .result-meta { font-size:13px; color:var(--muted); margin-top:4px; display:block; }
+
+  /* small screens: keep little padding & full-ish width */
+  @media (max-width:640px) {
+    #video { max-height:54vh; }
+    .recognition-overlay { top:10%; min-width:200px; padding:10px 12px; }
+    .result-pill { width: calc(100vw - 28px); bottom: 12px; padding:10px 12px; font-size:13px; }
+  }
+</style>
+
+<div class="container">
+  <div class="card">
+    <h1 class="page-title">Webcam Attendance</h1>
+
+    <div class="video-wrap" aria-live="polite">
+      <video id="video" autoplay playsinline muted></video>
+
+      <!-- overlay shown when face recognized -->
+      <div id="recognitionOverlay" class="recognition-overlay" role="status" aria-live="polite" aria-hidden="true">
+        <div class="title" id="overlayTitle">Face recognized</div>
+        <div class="sub" id="overlaySub">Name — Roll</div>
+      </div>
+    </div>
+
+    <div class="info-row" style="margin-top:14px;">
+      <div id="statusText" class="status-text">Initializing camera…</div>
+      <div id="resultPill" class="result-pill" role="status" aria-live="polite">
+        <span class="result-name" id="pillName">—</span>
+        <span class="result-meta" id="pillMeta">Roll: —</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* Clean automatic recognition (single top match, threshold + debounce) */
+
+const video = document.getElementById('video');
+const statusText = document.getElementById('statusText');
+const resultPill = document.getElementById('resultPill');
+const pillName = document.getElementById('pillName');
+const pillMeta = document.getElementById('pillMeta');
+const recognitionOverlay = document.getElementById('recognitionOverlay');
+const overlayTitle = document.getElementById('overlayTitle');
+const overlaySub = document.getElementById('overlaySub');
+
+/* CONFIG: tweak if needed */
+const SCAN_INTERVAL_MS = 1100;     // time between frames sent to server
+const REDIRECT_AFTER_MS = 1700;    // wait before redirecting after a confirmed recognition
+const DISTANCE_THRESHOLD = 0.55;   // only accept matches with distance <= threshold
+const DEBOUNCE_MS = 5000;          // ignore repeated recognitions for same student for this period
+
+let inflight = false;
+let recognitionIntervalId = null;
+let recognitionRunning = false;
+let lastRecognizedId = null;
+let lastRecognizedAt = 0;
+let stopAfterMatch = true;        // set false to keep scanning after match
+
+/* start camera */
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }});
+    video.srcObject = stream;
+    await video.play();
+    statusText.textContent = "Camera ready — scanning for faces…";
+    startRecognitionLoop();
+  } catch (err) {
+    statusText.textContent = "Cannot access camera: " + err;
+    console.error(err);
+  }
+}
+startCamera();
+
+/* capture one frame to data URL */
+function captureFrameDataUrl() {
+  const canvas = document.createElement('canvas');
+  const w = video.videoWidth || 640;
+  const h = video.videoHeight || 480;
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', 0.9);
+}
+
+/* main: send frame & handle response; shows only single top match if valid */
+async function sendFrameForRecognition() {
+  if (inflight) return;
+  if (!video || !video.videoWidth) return;
+  inflight = true;
+  try {
+    const dataUrl = captureFrameDataUrl();
+    statusText.textContent = "Scanning…";
+
+    const resp = await fetch("{% url 'attendance:webcam_mark_ajax' %}", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": getCookie('csrftoken') },
+      body: JSON.stringify({ image: dataUrl })
+    });
+
+    const j = await resp.json();
+    if (!j || !j.ok) {
+      statusText.textContent = "Server error";
+      hideResult();
+      return;
+    }
+
+    // If server returned matches array, pick the best (first) and validate it
+    const matches = Array.isArray(j.matches) ? j.matches : [];
+    if (!matches.length) {
+      // keep a gentle "no face" message but only if not recently recognized
+      statusText.textContent = "No faces recognized";
+      hideResult();
+      return;
+    }
+
+    // Prefer server-provided sorted list (closest first). Use first match.
+    const best = matches[0];
+
+    // require a numeric distance; otherwise discard (avoid false positives)
+    const d = (typeof best.distance === 'number') ? best.distance : null;
+    if (d === null || d > DISTANCE_THRESHOLD) {
+      // either no distance or too far -> ignore
+      statusText.textContent = "No confident match";
+      hideResult();
+      return;
+    }
+
+    // identify student id if provided (use roll or name fallback)
+    const studentId = best.id || best.roll || best.name || null;
+
+    const now = Date.now();
+    if (studentId && lastRecognizedId === studentId && (now - lastRecognizedAt) < DEBOUNCE_MS) {
+      // duplicate within debounce window -> ignore UI change
+      statusText.textContent = `Already marked: ${best.name || best.roll}`;
+      inflight = false;
+      return;
+    }
+
+    // At this point: valid recognition — show single result and (optionally) finalize
+    showSingleResult(best);
+    lastRecognizedId = studentId;
+    lastRecognizedAt = now;
+
+    if (stopAfterMatch) {
+      stopRecognitionLoop();
+      stopCameraStream();
+      setTimeout(() => { window.location.href = '/'; }, REDIRECT_AFTER_MS);
+    }
+  } catch (err) {
+    console.error('Recognition request failed', err);
+    statusText.textContent = "Recognition request error";
+    hideResult();
+  } finally {
+    inflight = false;
+  }
+}
+
+/* show only one result pill + overlay */
+function showSingleResult(m) {
+  const name = m.name || 'Unknown';
+  const roll = m.roll || '-';
+  const dist = (typeof m.distance === 'number') ? m.distance : null;
+  const confText = dist !== null ? ` • d: ${dist.toFixed(3)}` : '';
+
+  // pill
+  pillName.textContent = name;
+  pillMeta.textContent = `Roll: ${roll}${confText}`;
+  resultPill.style.display = '';
+
+  // overlay
+  overlayTitle.textContent = 'Face recognized';
+  overlaySub.textContent = `${name} — Roll: ${roll}`;
+  recognitionOverlay.setAttribute('aria-hidden', 'false');
+  recognitionOverlay.classList.add('show');
+
+  // status
+  statusText.textContent = `Recognized: ${name} (Roll: ${roll})`;
+}
+
+/* hide result pill and overlay */
+function hideResult() {
+  resultPill.style.display = 'none';
+  recognitionOverlay.classList.remove('show');
+  recognitionOverlay.setAttribute('aria-hidden', 'true');
+}
+
+/* recognition loop control */
+function startRecognitionLoop() {
+  if (recognitionRunning) return;
+  recognitionRunning = true;
+  recognitionIntervalId = setInterval(sendFrameForRecognition, SCAN_INTERVAL_MS);
+}
+function stopRecognitionLoop() {
+  if (!recognitionRunning) return;
+  recognitionRunning = false;
+  if (recognitionIntervalId) { clearInterval(recognitionIntervalId); recognitionIntervalId = null; }
+}
+
+/* stop the camera stream */
+function stopCameraStream() {
+  try {
+    const stream = video.srcObject;
+    if (stream && stream.getTracks) stream.getTracks().forEach(t => t.stop());
+    video.srcObject = null;
+  } catch (e) { console.warn('Error stopping camera', e); }
+}
+
+/* simple HTML escape */
+function escapeHtml(s) {
+  if (!s) return '';
+  return String(s).replace(/[&<>"']/g, function (m) {
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m];
+  });
+}
+
+/* CSRF cookie helper */
+function getCookie(name) {
+  const v = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
+  return v ? v.pop() : '';
+}
+</script>
+{% endblock %}
